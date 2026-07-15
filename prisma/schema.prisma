@@ -1,0 +1,159 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  AGENCY_ADMIN
+  AGENCY_DEV
+  CLIENT
+}
+
+enum ChangeRequestStatus {
+  OPEN
+  DRAFTED
+  IN_REVIEW
+  APPROVED
+  SHIPPED
+  REJECTED
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+}
+
+model Agency {
+  id        String    @id @default(cuid())
+  name      String
+  createdAt DateTime  @default(now())
+  users     User[]
+  clients   Client[]
+  projects  Project[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role
+  phone        String?
+  createdAt    DateTime @default(now())
+
+  agencyId String?
+  agency   Agency? @relation(fields: [agencyId], references: [id])
+
+  clientId String?
+  client   Client? @relation(fields: [clientId], references: [id])
+
+  submittedChangeRequests ChangeRequest[] @relation("SubmittedBy")
+  approvedRevisions       Revision[]      @relation("ApprovedBy")
+  notifications           Notification[]
+}
+
+model Client {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  agencyId String
+  agency   Agency @relation(fields: [agencyId], references: [id])
+
+  users    User[]
+  projects Project[]
+}
+
+model Project {
+  id        String   @id @default(cuid())
+  name      String
+  siteUrl   String?
+  createdAt DateTime @default(now())
+
+  agencyId String
+  agency   Agency @relation(fields: [agencyId], references: [id])
+
+  clientId String
+  client   Client @relation(fields: [clientId], references: [id])
+
+  // Public token embedded in the on-site widget snippet; identifies which
+  // project a change request belongs to without requiring widget visitors
+  // to authenticate.
+  widgetToken String @unique
+
+  // Scope agreement
+  revisionLimit      Int   @default(3)
+  revisionsUsed      Int   @default(0)
+  baselineLineBudget Int?
+  overageRatePerLine Float @default(0)
+  overageRatePerHour Float @default(0)
+
+  changeRequests ChangeRequest[]
+  revisions      Revision[]
+}
+
+model ChangeRequest {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id])
+
+  // Set when submitted by a logged-in portal user; null when submitted
+  // through the anonymous on-site widget (submitterName/Email used instead).
+  submittedByUserId String?
+  submittedBy       User?   @relation("SubmittedBy", fields: [submittedByUserId], references: [id])
+  submitterName     String?
+  submitterEmail    String?
+
+  pageUrl        String
+  selector       String?
+  xPercent       Float?
+  yPercent       Float?
+  screenshotUrl  String?
+  comment        String
+  status         ChangeRequestStatus @default(OPEN)
+
+  revisionId String?
+  revision   Revision? @relation(fields: [revisionId], references: [id])
+}
+
+model Revision {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id])
+
+  changeRequests ChangeRequest[]
+
+  linesChanged Int     @default(0)
+  isOverage    Boolean @default(false)
+  costCents    Int?
+
+  draftedByAI Boolean @default(false)
+  commitSha   String?
+
+  approvedByUserId String?
+  approvedBy       User?     @relation("ApprovedBy", fields: [approvedByUserId], references: [id])
+  approvedAt       DateTime?
+  shippedAt        DateTime?
+}
+
+model Notification {
+  id        String              @id @default(cuid())
+  createdAt DateTime            @default(now())
+  userId    String
+  user      User                @relation(fields: [userId], references: [id])
+  channel   NotificationChannel
+  subject   String
+  body      String
+  sentAt    DateTime?
+}
